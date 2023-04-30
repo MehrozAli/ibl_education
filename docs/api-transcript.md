@@ -1,16 +1,20 @@
 # Captured API transcript
 
-Recorded against `manage.py runserver 127.0.0.1:8730` with SQLite, seeded with
-one user (`demo`) and one OAuth2 Application (`GreetingApi Client`).
-Every block below is the literal stdout of the command above it.
+Recorded on 2026-11-09 against the Docker Compose stack (`docker compose up
+--build`: gunicorn 26.2, Django 5.2.19, PostgreSQL 16) on host port 8730,
+after `createsuperuser` for a user `demo` and `createapplication` for
+"GreetingApi Client". Every block is the literal output of the command above
+it. The demo password lives in `$DEMO_PASSWORD` and the issued token in
+`$TOKEN`; neither is written down here.
 
-## 1. Health check — no token required
+## 1. Health check, no token required
 
 ```console
 $ curl -s -i http://127.0.0.1:8730/healthz
 HTTP/1.1 200 OK
-Date: Fri, 25 Sep 2026 10:54:43 GMT
-Server: WSGIServer/0.2 CPython/3.12.6
+Server: gunicorn
+Date: Mon, 09 Nov 2026 11:09:36 GMT
+Connection: close
 Content-Type: application/json
 X-Frame-Options: DENY
 Content-Length: 34
@@ -21,51 +25,31 @@ Cross-Origin-Opener-Policy: same-origin
 {"status": "ok", "database": "ok"}
 ```
 
-## 2. The greeting endpoint refuses an unauthenticated request
+## 2. The greeting endpoint refuses a request without a token
 
 ```console
-$ curl -s -i -X POST http://127.0.0.1:8730/greeting -H 'Content-Type: application/json' -d '{"greeting": "Hello"}'
-HTTP/1.1 403 Forbidden
-Date: Fri, 25 Sep 2026 10:54:43 GMT
-Server: WSGIServer/0.2 CPython/3.12.6
-Content-Type: application/json
-X-Frame-Options: DENY
-Content-Length: 45
-X-Content-Type-Options: nosniff
-Referrer-Policy: same-origin
-Cross-Origin-Opener-Policy: same-origin
-
+$ curl -s -X POST http://127.0.0.1:8730/greeting -H 'Content-Type: application/json' -d '{"greeting": "Hello"}'
 {"error": "A valid bearer token is required"}
 ```
 
 ## 3. Sign in with the wrong password
 
 ```console
-$ curl -s -i -X POST http://127.0.0.1:8730/signin -H 'Content-Type: application/json' -d '{"username": "demo", "password": "wrong"}'
-HTTP/1.1 400 Bad Request
-Date: Fri, 25 Sep 2026 10:54:43 GMT
-Server: WSGIServer/0.2 CPython/3.12.6
-Content-Type: application/json
-X-Frame-Options: DENY
-Content-Length: 38
-X-Content-Type-Options: nosniff
-Referrer-Policy: same-origin
-Cross-Origin-Opener-Policy: same-origin
-
+$ curl -s -X POST http://127.0.0.1:8730/signin -H 'Content-Type: application/json' -d '{"username": "demo", "password": "wrong"}'
 {"error": "User did not authenticate"}
 ```
 
-## 4. Sign in successfully and receive a bearer token
+## 4. Sign in and keep the bearer token
 
 ```console
-$ curl -s -X POST http://127.0.0.1:8730/signin -H 'Content-Type: application/json' -d '{"username": "demo", "password": "<demo-password>"}'
-{"access_token": "<redacted-access-token>"}
+$ TOKEN=$(curl -s -X POST http://127.0.0.1:8730/signin -H 'Content-Type: application/json' -d "{\"username\": \"demo\", \"password\": \"$DEMO_PASSWORD\"}" | python3 -c 'import json, sys; print(json.load(sys.stdin)["access_token"])')
+$ echo ${#TOKEN}
+30
 ```
 
-## 5. Greet with "Hello" — the documented special case
+## 5. Greet with "Hello", the special case
 
 ```console
-$ TOKEN=$(...)   # from step 4
 $ curl -s -X POST http://127.0.0.1:8730/greeting -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"greeting": "Hello"}'
 {"message": "Goodbye!"}
 ```
@@ -84,24 +68,34 @@ $ curl -s -X POST http://127.0.0.1:8730/greeting -H "Authorization: Bearer $TOKE
 {"message": "Goodbye!"}
 ```
 
-## 8. Validation errors
+## 8. A JSON array is rejected, not a 500
 
 ```console
-$ curl -s -X POST http://127.0.0.1:8730/greeting -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d 'not json'
-{"error": "Invalid JSON data"}
-$ curl -s -X POST http://127.0.0.1:8730/greeting -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{}'
-{"error": "Field 'greeting' must be a non-empty string"}
 $ curl -s -X POST http://127.0.0.1:8730/greeting -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '[1, 2]'
 {"error": "Invalid JSON data"}
-$ curl -s -X GET http://127.0.0.1:8730/greeting -H "Authorization: Bearer $TOKEN"
+```
+
+## 9. A missing field is rejected
+
+```console
+$ curl -s -X POST http://127.0.0.1:8730/greeting -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{}'
+{"error": "Field 'greeting' must be a non-empty string"}
+```
+
+## 10. Only POST is accepted
+
+```console
+$ curl -s http://127.0.0.1:8730/greeting -H "Authorization: Bearer $TOKEN"
 {"error": "Only POST requests are allowed"}
 ```
 
-## 9. What was persisted
+## 11. What was persisted
 
 ```console
-$ python manage.py shell -c "from core.models import Greeting; [print(g.created_at.isoformat(), repr(g.greeting)) for g in Greeting.objects.all()]"
-2026-09-25T10:54:43.936472+00:00 '  HELLO  '
-2026-09-25T10:54:43.923457+00:00 'good morning'
-2026-09-25T10:54:43.907239+00:00 'Hello'
+$ docker compose exec api python manage.py shell -c "from core.models import Greeting; [print(g.created_at.isoformat(timespec='seconds'), repr(g.greeting)) for g in Greeting.objects.all()]"
+13 objects imported automatically (use -v 2 for details).
+
+2026-11-09T11:09:36+00:00 '  HELLO  '
+2026-11-09T11:09:36+00:00 'good morning'
+2026-11-09T11:09:36+00:00 'Hello'
 ```

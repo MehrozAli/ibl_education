@@ -1,6 +1,7 @@
 # Proof the test suite can fail
 
-A suite that always passes proves nothing. This is the output of
+A suite that always passes proves nothing. This was recorded on the earlier
+68-test suite (it has since grown to 71). It is the output of
 re-introducing three of the defects this uplift fixed, running the suite, then
 restoring the fixes and running it again. Both blocks are literal output from
 `python manage.py test`, filtered to the result lines.

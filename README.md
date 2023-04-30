@@ -6,8 +6,8 @@ answers `Goodbye!`; anything else gets `Greeting received!`. That is the whole
 specification — what is worth reading is how a two-endpoint service is wired,
 validated and tested, not the feature list.
 
-The directory is named `ibl_education`, a name that appears nowhere in the
-code. The project calls itself `GreetingApi`.
+It runs on Django 5.2 LTS with django-oauth-toolkit 3.4, behind gunicorn,
+on SQLite for development and PostgreSQL 16 in the Compose stack.
 
 ## The two calls it answers
 
@@ -26,14 +26,14 @@ is valid JSON but not an object, a missing/blank/non-string field, or bad
 credentials; `403` for a missing or expired token; `405` for anything but
 `POST`; `503` when no OAuth2 `Application` row exists to issue tokens against.
 
-Literal output from a `runserver` session — the full nine-step session with
-headers is in [`docs/api-transcript.md`](docs/api-transcript.md):
+Literal output from the Compose stack (gunicorn + PostgreSQL); the full
+session with headers is in [`docs/api-transcript.md`](docs/api-transcript.md):
 
 ```console
-$ curl -s -X POST http://127.0.0.1:8730/signin \
+$ TOKEN=$(curl -s -X POST http://127.0.0.1:8730/signin \
     -H 'Content-Type: application/json' \
-    -d '{"username": "demo", "password": "<demo-password>"}'
-{"access_token": "<redacted-access-token>"}
+    -d "{\"username\": \"demo\", \"password\": \"$DEMO_PASSWORD\"}" \
+    | python3 -c 'import json, sys; print(json.load(sys.stdin)["access_token"])')
 
 $ curl -s -X POST http://127.0.0.1:8730/greeting \
     -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
@@ -100,7 +100,49 @@ and `assertNumQueries(1)` on the service itself. With PostgreSQL,
 `CONN_MAX_AGE` defaults to 60 seconds rather than Django's 0. There is no
 cache — nothing reads the table back — no queue, and no orchestration.
 
+`/healthz` runs `SELECT 1` rather than only opening a connection, because with
+persistent connections an already-open one would be reported healthy after
+the database went away. It is exempt from the HTTPS redirect so the image's
+plain-HTTP `HEALTHCHECK` probes the app, not the redirect.
+
+### OAuth2 hardening
+
+`/signin` mints tokens itself, but django-oauth-toolkit's stock endpoints are
+mounted at `/o/`, so its configuration still matters. Every RFC 9700 (OAuth
+2.0 Security BCP) switch the toolkit offers is on: no implicit grant, no
+password grant at `/o/token/`, PKCE with `S256` only, bearer tokens accepted in
+the `Authorization` header and never the query string, tokens stored hashed,
+refresh-token replay detection, and `https`-only redirect URIs.
+`manage.py check --deploy` reports no issues, and a test fails if any
+`oauth2_provider` deployment warning reappears.
+
 ## Running it
+
+### With Docker Compose (PostgreSQL)
+
+The documented path, and the one verified from a clean checkout:
+
+```bash
+cp .env.example .env
+# Fill in the two values Compose refuses to start without:
+#   DJANGO_SECRET_KEY=<output of the generator command in .env.example>
+#   DJANGO_DB_PASSWORD=<any string; uncomment it - Compose creates the DB with it>
+docker compose up --build -d
+
+# One-off setup: a user to sign in as, and the OAuth2 Application that
+# /signin issues tokens against.
+docker compose exec api python manage.py createsuperuser
+docker compose exec api python manage.py createapplication \
+    confidential password --name "GreetingApi Client"
+```
+
+The API is then on `http://127.0.0.1:8730`; `docker compose ps` shows the
+`api` container as `healthy` once `/healthz` answers. Migrations run on every
+start. `docker compose down -v` removes the stack and its database volume.
+
+### Without Docker
+
+Python 3.12 (see `.python-version`):
 
 ```bash
 python3 -m venv .venv
@@ -109,8 +151,6 @@ cp .env.example .env                        # DJANGO_DEBUG=1, no secret needed
 
 .venv/bin/python manage.py migrate
 .venv/bin/python manage.py createsuperuser
-
-# Tokens are issued against an oauth2_provider Application. Create one.
 .venv/bin/python manage.py createapplication \
     confidential password --name "GreetingApi Client"
 
@@ -119,12 +159,6 @@ cp .env.example .env                        # DJANGO_DEBUG=1, no secret needed
 
 Then sign in as that user and post a greeting as shown above, against
 `127.0.0.1:8000`.
-
-`docker compose up --build` brings up PostgreSQL 16 and the API on host port
-8730 instead; `DJANGO_SECRET_KEY` and `DJANGO_DB_PASSWORD` must be set in
-`.env` first — compose uses `${VAR:?}` syntax so it fails loudly rather than
-booting on a blank secret — and `createapplication` still has to be run once
-inside the container.
 
 For development, `pip install -r requirements-dev.txt` then `make test`,
 `make coverage`, `make lint`, `make format` or `make check`. The suite needs no
@@ -175,8 +209,8 @@ system, no abstraction over the database and no configuration DSL.
 ## Evidence in the repository
 
 - [`docs/test-run.txt`](docs/test-run.txt) — literal `ruff`, `manage.py test`,
-  `coverage report`, `makemigrations --check` and `check --deploy` output: 68
-  tests, 100% statement coverage of 254 statements, no lint findings, no
+  `coverage report`, `makemigrations --check` and `check --deploy` output: 71
+  tests, 100% statement coverage of 256 statements, no lint findings, no
   pending migrations.
 - [`docs/mutation-check.md`](docs/mutation-check.md) — the suite with three of
   the guarded defects put back, failing across 12 tests, then passing once they
@@ -208,6 +242,14 @@ including an end-to-end sign-in-then-greet journey.
   `manage.py check` fail outright without Pillow installed. If user profiles
   were meant to be in scope they need building from a specification, not
   reviving a stub.
-- **The container images are unbuilt.** `Dockerfile` and `docker-compose.yml`
-  have been parse-checked with `docker compose config`; they have not been
-  built or booted.
+- **The admin has no stylesheets under gunicorn.** With `DJANGO_DEBUG` off
+  nothing serves `/static/`; `collectstatic` plus a static file server (or
+  WhiteNoise) would be needed before the admin is pleasant to use in the
+  container. The API itself serves no static files.
+- **The `/o/` endpoints are untested here.** They are django-oauth-toolkit's
+  own, configured as above; this suite covers `/signin`, `/greeting` and
+  `/healthz`.
+
+## License
+
+MIT; see [`LICENSE`](LICENSE).
