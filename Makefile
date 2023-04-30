@@ -35,4 +35,4 @@ format: ## Apply formatting and safe lint fixes
 	$(RUFF) check --fix .
 	$(RUFF) format .
 
-check: lint test ## Everything CI would run
+check: lint test ## Lint, then run the suite
