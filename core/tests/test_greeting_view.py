@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import json
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from core.models import Greeting
 from core.services import issue_access_token
 from core.tests.support import PASSWORD, bearer, make_application, make_user, post_json
+from core.tests.test_settings import reload_settings
 
 
 class GreetingAuthTests(TestCase):
@@ -146,3 +147,22 @@ class HealthCheckTests(TestCase):
         """Regression: a dropped persistent connection used to report "ok"."""
         with self.assertNumQueries(1):
             self.client.get(reverse("healthz"))
+
+
+class HealthCheckBehindSslRedirectTests(TestCase):
+    """Regression: with debug off, the plain-HTTP container probe got a 301."""
+
+    def test_healthz_is_exempt_from_the_https_redirect(self):
+        from importlib import reload
+
+        from GreetingApi import settings as project_settings
+
+        try:
+            production = reload_settings(DJANGO_SECRET_KEY="x" * 50, DJANGO_DEBUG="0")
+            exempt = production.SECURE_REDIRECT_EXEMPT
+        finally:
+            reload(project_settings)
+
+        with override_settings(SECURE_SSL_REDIRECT=True, SECURE_REDIRECT_EXEMPT=exempt):
+            self.assertEqual(self.client.get(reverse("healthz")).status_code, 200)
+            self.assertEqual(self.client.post(reverse("signin")).status_code, 301)
