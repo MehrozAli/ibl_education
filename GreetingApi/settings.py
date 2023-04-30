@@ -181,9 +181,20 @@ OAUTH2_ACCESS_TOKEN_TTL_HOURS = env_int("OAUTH2_ACCESS_TOKEN_TTL_HOURS", 1)
 #: means "the lowest-numbered application".
 OAUTH2_APPLICATION_NAME = os.environ.get("OAUTH2_APPLICATION_NAME") or None
 
+# The COMPLIANT_BCP_RFC9700_* switches opt in now to the OAuth 2.0 Security
+# BCP defaults django-oauth-toolkit 4.0 will enforce.  None of them touch
+# POST /signin, which mints tokens itself; they harden the stock /o/ endpoints.
 OAUTH2_PROVIDER = {
     "ACCESS_TOKEN_EXPIRE_SECONDS": OAUTH2_ACCESS_TOKEN_TTL_HOURS * 3600,
     "PKCE_REQUIRED": True,
+    "ALLOWED_REDIRECT_URI_SCHEMES": ["https"],
+    "REFRESH_TOKEN_REUSE_PROTECTION": True,
+    "COMPLIANT_BCP_RFC9700_IMPLICIT_GRANT": True,
+    "COMPLIANT_BCP_RFC9700_PASSWORD_GRANT": True,
+    "COMPLIANT_BCP_RFC9700_PKCE_METHOD": True,
+    "COMPLIANT_BCP_RFC9700_ACCESS_TOKEN_TRANSPORT": True,
+    "COMPLIANT_BCP_RFC9700_AUTHZ_RESPONSE_ISS": True,
+    "COMPLIANT_BCP_RFC9700_TOKEN_STORAGE": True,
 }
 
 # --------------------------------------------------------------------------

@@ -7,6 +7,7 @@ import os
 import sys
 from unittest import mock
 
+from django.core import checks
 from django.core.exceptions import ImproperlyConfigured
 from django.test import SimpleTestCase
 
@@ -128,3 +129,11 @@ class LoadDotenvTests(SimpleTestCase):
         from pathlib import Path
 
         project_settings.load_dotenv(Path("/nonexistent/.env"))
+
+
+class OAuthSecurityBcpTests(SimpleTestCase):
+    def test_deploy_checks_raise_no_oauth2_provider_warnings(self):
+        """RFC 9700 compliant mode is on for every switch the toolkit offers."""
+        messages = checks.run_checks(include_deployment_checks=True)
+        oauth = [m.id for m in messages if m.id and m.id.startswith("oauth2_provider.")]
+        self.assertEqual(oauth, [])
