@@ -49,10 +49,13 @@ def healthz(request: HttpRequest) -> JsonResponse:
     """GET /healthz — liveness plus a database round-trip.
 
     Exists for the container HEALTHCHECK and for a load balancer; it is not
-    part of the greeting API's contract and needs no token.
+    part of the greeting API's contract and needs no token.  It runs a real
+    query: with ``CONN_MAX_AGE`` set, ``ensure_connection()`` alone would
+    report a dropped persistent connection as healthy.
     """
     try:
-        connection.ensure_connection()
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
     except DatabaseError:
         return JsonResponse({"status": "error", "database": "unavailable"}, status=503)
     return JsonResponse({"status": "ok", "database": "ok"}, status=200)

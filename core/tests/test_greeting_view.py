@@ -137,9 +137,12 @@ class HealthCheckTests(TestCase):
 
         from django.db import DatabaseError
 
-        with mock.patch(
-            "core.views.connection.ensure_connection", side_effect=DatabaseError("down")
-        ):
+        with mock.patch("core.views.connection.cursor", side_effect=DatabaseError("down")):
             response = self.client.get(reverse("healthz"))
         self.assertEqual(response.status_code, 503)
         self.assertEqual(json.loads(response.content)["status"], "error")
+
+    def test_runs_a_query_rather_than_trusting_an_open_connection(self):
+        """Regression: a dropped persistent connection used to report "ok"."""
+        with self.assertNumQueries(1):
+            self.client.get(reverse("healthz"))
