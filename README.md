@@ -165,7 +165,7 @@ reply:
 
 ```python
 @responder.rule
-def bonjour(text):          # text arrives stripped and case-folded
+def bonjour(text):  # text arrives stripped and case-folded
     return "Salut !" if text == "bonjour" else None
 ```
 

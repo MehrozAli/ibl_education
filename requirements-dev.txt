@@ -1,7 +1,7 @@
 -r requirements.txt
 
 # Linting and formatting.
-ruff==0.6.9
+ruff==0.17.4
 
 # Coverage for `make coverage`.
-coverage==7.6.1
+coverage==7.17.2
